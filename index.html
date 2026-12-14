@@ -1,1 +1,447 @@
 
+
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Endless Challenge 6.1</title>
+<style>
+*{box-sizing:border-box}
+html,body{
+ margin:0;width:100%;height:100%;overflow:hidden;
+ background:#101c30;font-family:Arial,sans-serif;
+ touch-action:none;user-select:none;
+}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#hud{
+ position:absolute;top:12px;left:8px;right:8px;
+ display:flex;justify-content:space-between;gap:4px;
+ pointer-events:none;
+}
+.stat{
+ background:#10213aeF;color:white;padding:9px 8px;
+ border:1px solid #ffffff30;border-radius:10px;
+ font-size:12px;font-weight:bold;
+}
+button{
+ border:0;border-radius:14px;padding:14px 15px;
+ color:white;background:linear-gradient(145deg,#2991ff,#0750c7);
+ font-weight:bold;font-size:15px;
+ box-shadow:0 4px 0 #07347d;
+ touch-action:none;
+}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #07347d}
+#pause{
+ position:absolute;top:62px;right:10px;
+ background:#34465e;padding:9px 14px;
+}
+#controls{
+ position:absolute;bottom:20px;left:0;right:0;
+ display:flex;justify-content:center;align-items:center;gap:10px;
+}
+#controls button{min-width:88px}
+#message{
+ position:absolute;inset:0;display:flex;
+ align-items:center;justify-content:center;
+ padding:20px;background:#061020cc;
+}
+.panel{
+ width:100%;max-width:340px;padding:25px 18px;
+ border-radius:22px;background:#152944;
+ border:1px solid #ffffff30;color:white;text-align:center;
+}
+.panel h1{font-size:26px}
+.panel p{line-height:1.6;color:#d1deef}
+.panel button{margin-top:10px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<div id="hud">
+ <div class="stat">⭐ <span id="score">0</span></div>
+ <div class="stat">🪙 <span id="coins">0</span></div>
+ <div class="stat">🏆 <span id="best">0</span></div>
+ <div class="stat">LV <span id="level">1</span></div>
+</div>
+
+<button id="pause">Ⅱ</button>
+
+<div id="controls">
+ <button id="left">⬅ LEFT</button>
+ <button id="jump">⬆ JUMP</button>
+ <button id="right">RIGHT ➡</button>
+</div>
+
+<div id="message">
+ <div class="panel">
+  <h1>🏃 ENDLESS CHALLENGE</h1>
+  <p>तीन लेन में दौड़ो और बाधाओं से बचो!</p>
+  <p>बटन दबाओ या स्क्रीन पर Swipe करो।</p>
+  <button id="start">▶ START GAME</button>
+ </div>
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const $=id=>document.getElementById(id);
+
+let W=360,H=640,dpr=1;
+
+function resize(){
+ dpr=Math.min(devicePixelRatio||1,2);
+ canvas.width=Math.round(innerWidth*dpr);
+ canvas.height=Math.round(innerHeight*dpr);
+ canvas.style.width=innerWidth+"px";
+ canvas.style.height=innerHeight+"px";
+ ctx.setTransform(canvas.width/360,0,0,canvas.height/640,0,0);
+}
+addEventListener("resize",resize);
+resize();
+
+const lanes=[100,180,260];
+
+let running=false,paused=false,over=false;
+let score=0,coins=0,level=1,frame=0,speed=4;
+let best=Number(localStorage.getItem("ecBest")||0);
+let roadOffset=0;
+let obstacles=[],coinItems=[];
+
+const player={
+ lane:1,x:180,y:500,vy:0,
+ jumping:false,run:0
+};
+
+$("best").textContent=best;
+
+function hud(){
+ $("score").textContent=score;
+ $("coins").textContent=coins;
+ $("best").textContent=best;
+ $("level").textContent=level;
+}
+
+function startGame(){
+ score=0;coins=0;level=1;frame=0;speed=4;
+ roadOffset=0;obstacles=[];coinItems=[];
+ player.lane=1;player.x=180;player.y=500;
+ player.vy=0;player.jumping=false;player.run=0;
+ running=true;paused=false;over=false;
+ $("pause").textContent="Ⅱ";
+ $("message").classList.add("hidden");
+ hud();
+}
+
+function moveLeft(){
+ if(!running||paused||over)return;
+ if(player.lane>0){
+  player.lane--;
+ }
+}
+
+function moveRight(){
+ if(!running||paused||over)return;
+ if(player.lane<2){
+  player.lane++;
+ }
+}
+
+function jump(){
+ if(!running||paused||over)return;
+ if(!player.jumping){
+  player.vy=-14;
+  player.jumping=true;
+ }
+}
+
+// Button controls: click works on touch and mouse
+$("left").addEventListener("click",e=>{
+ e.preventDefault();
+ moveLeft();
+});
+
+$("right").addEventListener("click",e=>{
+ e.preventDefault();
+ moveRight();
+});
+
+$("jump").addEventListener("click",e=>{
+ e.preventDefault();
+ jump();
+});
+
+$("start").addEventListener("click",startGame);
+
+$("pause").addEventListener("click",()=>{
+ if(!running||over)return;
+ paused=!paused;
+ $("pause").textContent=paused?"▶":"Ⅱ";
+});
+
+// Keyboard controls
+addEventListener("keydown",e=>{
+ if(e.key==="ArrowLeft"||e.key==="a")moveLeft();
+ if(e.key==="ArrowRight"||e.key==="d")moveRight();
+ if(e.key==="ArrowUp"||e.key===" ")jump();
+});
+
+// Swipe controls on the game area
+let startX=0,startY=0;
+
+canvas.addEventListener("pointerdown",e=>{
+ startX=e.clientX;
+ startY=e.clientY;
+});
+
+canvas.addEventListener("pointerup",e=>{
+ if(!running||paused||over)return;
+
+ const dx=e.clientX-startX;
+ const dy=e.clientY-startY;
+
+ if(Math.abs(dx)>35 && Math.abs(dx)>Math.abs(dy)){
+  if(dx<0)moveLeft();
+  else moveRight();
+ }else if(dy < -35){
+  jump();
+ }
+});
+
+// Background
+function drawBackground(){
+ let sky=ctx.createLinearGradient(0,0,0,640);
+ sky.addColorStop(0,"#55bdf5");
+ sky.addColorStop(1,"#d9f5ff");
+ ctx.fillStyle=sky;
+ ctx.fillRect(0,0,360,640);
+
+ // Hills
+ ctx.fillStyle="#65b87b";
+ ctx.beginPath();
+ ctx.moveTo(0,310);
+ ctx.quadraticCurveTo(90,210,180,310);
+ ctx.quadraticCurveTo(270,220,360,300);
+ ctx.lineTo(360,640);ctx.lineTo(0,640);
+ ctx.fill();
+
+ // Road
+ ctx.fillStyle="#303b4b";
+ ctx.beginPath();
+ ctx.moveTo(90,285);ctx.lineTo(270,285);
+ ctx.lineTo(360,640);ctx.lineTo(0,640);
+ ctx.closePath();ctx.fill();
+
+ // Road borders
+ ctx.strokeStyle="white";ctx.lineWidth=5;
+ ctx.beginPath();ctx.moveTo(90,285);ctx.lineTo(0,640);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(270,285);ctx.lineTo(360,640);ctx.stroke();
+
+ // Lane markings
+ ctx.strokeStyle="#ffffffaa";ctx.lineWidth=3;
+ ctx.setLineDash([22,20]);
+ ctx.beginPath();ctx.moveTo(150,285);ctx.lineTo(120,640);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(210,285);ctx.lineTo(240,640);ctx.stroke();
+ ctx.setLineDash([]);
+
+ roadOffset=(roadOffset+speed)%65;
+ for(let i=0;i<9;i++){
+  let y=285+(i*65+roadOffset)%355;
+  let p=(y-285)/355;
+  ctx.fillStyle="#fff";
+  ctx.fillRect(150-p*30,y,3+p*2,20+p*10);
+  ctx.fillRect(210+p*30,y,3+p*2,20+p*10);
+ }
+
+ for(let i=0;i<5;i++){
+  let y=(i*150+frame*speed*.5)%720-60;
+  drawTree(30,y);
+  drawTree(330,y+60);
+ }
+}
+
+function drawTree(x,y){
+ ctx.fillStyle="#79502c";
+ ctx.fillRect(x-4,y+18,8,30);
+ ctx.fillStyle="#19834a";
+ ctx.beginPath();ctx.arc(x,y+10,17,0,Math.PI*2);ctx.fill();
+ ctx.beginPath();ctx.arc(x-9,y+22,12,0,Math.PI*2);ctx.fill();
+ ctx.beginPath();ctx.arc(x+9,y+22,12,0,Math.PI*2);ctx.fill();
+}
+
+// Character
+function drawPlayer(){
+ let x=player.x,y=player.y;
+ let swing=Math.sin(player.run)*7;
+
+ ctx.save();
+ ctx.translate(x,y);
+
+ ctx.fillStyle="#0005";
+ ctx.beginPath();ctx.ellipse(0,58,20,6,0,0,Math.PI*2);ctx.fill();
+
+ ctx.strokeStyle="#17233c";ctx.lineWidth=8;
+ ctx.lineCap="round";
+ ctx.beginPath();
+ ctx.moveTo(-7,30);ctx.lineTo(-9+swing,49);
+ ctx.moveTo(7,30);ctx.lineTo(9-swing,49);
+ ctx.stroke();
+
+ ctx.fillStyle="#e9433c";
+ ctx.fillRect(-19+swing,47,18,8);
+ ctx.fillRect(3-swing,47,18,8);
+
+ ctx.fillStyle="#176ed0";
+ ctx.fillRect(-14,-8,28,40);
+
+ ctx.strokeStyle="#d99b70";ctx.lineWidth=7;
+ ctx.beginPath();
+ ctx.moveTo(-13,-3);ctx.lineTo(-20+swing,16);
+ ctx.moveTo(13,-3);ctx.lineTo(20-swing,16);
+ ctx.stroke();
+
+ ctx.fillStyle="#d99b70";ctx.fillRect(-5,-17,10,12);
+ ctx.fillStyle="#e8ae82";
+ ctx.beginPath();ctx.arc(0,-28,15,0,Math.PI*2);ctx.fill();
+
+ ctx.fillStyle="#20202a";
+ ctx.beginPath();ctx.arc(0,-32,15,Math.PI,Math.PI*2);
+ ctx.lineTo(14,-27);ctx.quadraticCurveTo(2,-38,-14,-25);
+ ctx.fill();
+
+ ctx.fillStyle="#20202a";
+ ctx.beginPath();
+ ctx.arc(-5,-28,1.5,0,Math.PI*2);
+ ctx.arc(5,-28,1.5,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.restore();
+}
+
+function spawnItems(){
+ if(frame%85===0){
+  let lane=Math.floor(Math.random()*3);
+  obstacles.push({lane,y:-55});
+ }
+ if(frame%48===0){
+  let lane=Math.floor(Math.random()*3);
+  coinItems.push({lane,y:-20});
+ }
+}
+
+function drawObstacle(o){
+ let x=lanes[o.lane],y=o.y;
+ ctx.fillStyle="#a34b22";
+ ctx.fillRect(x-17,y,34,42);
+ ctx.fillStyle="#ed8a3d";
+ ctx.fillRect(x-12,y+5,24,9);
+ ctx.fillStyle="#693016";
+ ctx.fillRect(x-12,y+32,24,7);
+}
+
+function drawCoin(c){
+ let x=lanes[c.lane],y=c.y;
+ ctx.fillStyle="#ffc928";
+ ctx.beginPath();ctx.arc(x,y,11,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle="#fff3a0";ctx.lineWidth=3;
+ ctx.beginPath();ctx.arc(x,y,7,0,Math.PI*2);ctx.stroke();
+}
+
+function endGame(){
+ running=false;over=true;
+ if(score>best){
+  best=score;
+  localStorage.setItem("ecBest",best);
+ }
+ hud();
+ $("message").classList.remove("hidden");
+ $("message").innerHTML=`
+ <div class="panel">
+ <h1>GAME OVER</h1>
+ <p>⭐ Score: ${score}</p>
+ <p>🪙 Coins: ${coins}</p>
+ <p>🏆 Best: ${best}</p>
+ <button id="again">↻ PLAY AGAIN</button>
+ </div>`;
+ $("again").addEventListener("click",startGame);
+}
+
+function update(){
+ if(!running||paused)return;
+
+ frame++;
+ score++;
+ level=1+Math.floor(score/250);
+ speed=4+level*.3;
+ player.run+=.22;
+
+ // Smoothly move toward selected lane
+ let target=lanes[player.lane];
+ player.x+=(target-player.x)*.25;
+
+ // Jump
+ player.y+=player.vy;
+ player.vy+=.65;
+ if(player.y>=500){
+  player.y=500;
+  player.vy=0;
+  player.jumping=false;
+ }
+
+ spawnItems();
+
+ for(let o of obstacles)o.y+=speed;
+ for(let c of coinItems)c.y+=speed;
+
+ obstacles=obstacles.filter(o=>o.y<700);
+ coinItems=coinItems.filter(c=>c.y<700);
+
+ // Collision
+ for(let o of obstacles){
+  if(o.lane===player.lane &&
+     Math.abs(o.y+21-(player.y+15))<35 &&
+     !player.jumping){
+   endGame();return;
+  }
+ }
+
+ // Collect coins
+ for(let i=coinItems.length-1;i>=0;i--){
+  let c=coinItems[i];
+  if(c.lane===player.lane &&
+     Math.abs(c.y-(player.y-10))<35){
+   coins++;
+   coinItems.splice(i,1);
+  }
+ }
+ hud();
+}
+
+function draw(){
+ drawBackground();
+ for(let o of obstacles)drawObstacle(o);
+ for(let c of coinItems)drawCoin(c);
+ drawPlayer();
+
+ if(paused){
+  ctx.fillStyle="#0009";
+  ctx.fillRect(0,0,360,640);
+  ctx.fillStyle="white";
+  ctx.font="bold 32px Arial";
+  ctx.textAlign="center";
+  ctx.fillText("PAUSED",180,320);
+ }
+}
+
+function loop(){
+ update();
+ draw();
+ requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
